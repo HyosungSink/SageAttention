@@ -33,14 +33,15 @@ def group_mean_kernel(
     stride_qmb, stride_qmh, stride_qml, stride_qmd,  
     GROUP_SIZE: tl.constexpr
 ):
-    pid_b = tl.program_id(0)
-    pid_h = tl.program_id(1)
-    pid_group = tl.program_id(2)
+    pid_b = tl.program_id(0).to(tl.int64)
+    pid_h = tl.program_id(1).to(tl.int64)
+    pid_group = tl.program_id(2).to(tl.int64)
     
     group_start = pid_group * GROUP_SIZE
     offsets = group_start + tl.arange(0, GROUP_SIZE)
+    d_offsets = tl.arange(0, D).to(tl.int64)
     
-    q_offsets = pid_b * stride_qb + pid_h * stride_qh + offsets[:, None] * stride_ql + tl.arange(0, D)[None, :] * stride_qd
+    q_offsets = pid_b * stride_qb + pid_h * stride_qh + offsets[:, None] * stride_ql + d_offsets[None, :] * stride_qd
     q_group = tl.load(q_ptr + q_offsets)
     
     qm_group = tl.sum(q_group, axis=0) / GROUP_SIZE
@@ -48,7 +49,7 @@ def group_mean_kernel(
     q_group = q_group - qm_group
     tl.store(q_out_ptr + q_offsets, q_group)
 
-    qm_offset = pid_b * stride_qmb + pid_h * stride_qmh + pid_group * stride_qml + tl.arange(0, D) * stride_qmd
+    qm_offset = pid_b * stride_qmb + pid_h * stride_qmh + pid_group * stride_qml + d_offsets * stride_qmd
     tl.store(qm_out_ptr + qm_offset, qm_group)
 
 
