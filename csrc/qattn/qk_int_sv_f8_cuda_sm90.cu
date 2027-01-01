@@ -27,7 +27,7 @@
 #include "attn_utils.cuh"
 
 template <int BlockMajorSize, int BlockMinorSize, bool swizzle=true, CUtensorMapL2promotion_enum promotion_mode=CU_TENSOR_MAP_L2_PROMOTION_NONE, typename T>
-CUtensorMap create_tensor_map_4D(T* gmem_ptr, int d1, int d2, int d3, int d4, int stride1, int stride2, int stride3) {
+CUtensorMap create_tensor_map_4D(T* gmem_ptr, int d1, int d2, int d3, int d4, int64_t stride1, int64_t stride2, int64_t stride3) {
     constexpr int smem_stride = BlockMinorSize * sizeof(T);
     static_assert(sizeof(T) == 2 || sizeof(T) == 1);
     static_assert(smem_stride == 32 || smem_stride == 64 || smem_stride == 128);
@@ -45,7 +45,7 @@ CUtensorMap create_tensor_map_4D(T* gmem_ptr, int d1, int d2, int d3, int d4, in
         (swizzle == false) ? CU_TENSOR_MAP_SWIZZLE_NONE : (smem_stride == 128) ? CU_TENSOR_MAP_SWIZZLE_128B : (smem_stride == 64) ? CU_TENSOR_MAP_SWIZZLE_64B : CU_TENSOR_MAP_SWIZZLE_32B, 
         promotion_mode, CU_TENSOR_MAP_FLOAT_OOB_FILL_NONE);
 
-    assert(result == CUDA_SUCCESS);
+    TORCH_CHECK(result == CUDA_SUCCESS, "cuTensorMapEncodeTiled failed with CUDA error ", static_cast<int>(result));
 
     return tma_map;
 }
@@ -128,7 +128,7 @@ __global__ void qk_int8_sv_f8_attn_kernel(const __grid_constant__ CUtensorMap te
                                         const __grid_constant__ CUtensorMap tensorMapK,
                                         const __grid_constant__ CUtensorMap tensorMapV,
                                         float *__restrict__ Q_scale, float *__restrict__ K_scale, float *__restrict__ V_scale,
-                                        DTypeOut* O, float *__restrict__ Lse, uint32_t stride_bz_o, uint32_t stride_h_o, uint32_t stride_seq_o,
+                                        DTypeOut* O, float *__restrict__ Lse, int64_t stride_bz_o, int64_t stride_h_o, int64_t stride_seq_o,
                                         const uint32_t qo_len, const uint32_t kv_len, const uint32_t num_kv_groups,
                                         float sm_scale)
 {
@@ -164,33 +164,33 @@ __global__ void qk_int8_sv_f8_attn_kernel(const __grid_constant__ CUtensorMap te
   float m[num_tiles_q][2];
   float d[num_tiles_q][2];
 
-  uint32_t q_scale_idx, k_scale_idx;
+  int64_t q_scale_idx, k_scale_idx;
 
   if constexpr (Q_GRAN == QuantGranularity::kPerBlock)
   {
-    const uint32_t num_block_q = gridDim.x;
-    q_scale_idx = batch_id * num_qo_heads * num_block_q + head_id * num_block_q + bx;
+    const int64_t num_block_q = gridDim.x;
+    q_scale_idx = static_cast<int64_t>(batch_id) * num_qo_heads * num_block_q + static_cast<int64_t>(head_id) * num_block_q + bx;
   }
   else if constexpr (Q_GRAN == QuantGranularity::kPerWarp)
   {
-    const uint32_t num_warp_block_q = gridDim.x * 4;
-    q_scale_idx = batch_id * num_qo_heads * num_warp_block_q + head_id * num_warp_block_q + bx * 4 + warp_idx;
+    const int64_t num_warp_block_q = static_cast<int64_t>(gridDim.x) * 4;
+    q_scale_idx = static_cast<int64_t>(batch_id) * num_qo_heads * num_warp_block_q + static_cast<int64_t>(head_id) * num_warp_block_q + static_cast<int64_t>(bx) * 4 + warp_idx;
   }
   else if constexpr (Q_GRAN == QuantGranularity::kPerThread)
   {
-    const uint32_t num_warp_block_q = gridDim.x * 4;
-    q_scale_idx = batch_id * num_qo_heads * (num_warp_block_q * 8) + head_id * (num_warp_block_q * 8) + bx * (4 * 8) + warp_idx * 8 + lane_id / 4;
+    const int64_t num_warp_block_q = static_cast<int64_t>(gridDim.x) * 4;
+    q_scale_idx = static_cast<int64_t>(batch_id) * num_qo_heads * (num_warp_block_q * 8) + static_cast<int64_t>(head_id) * (num_warp_block_q * 8) + static_cast<int64_t>(bx) * (4 * 8) + warp_idx * 8 + lane_id / 4;
   }
 
   if constexpr (K_GRAN == QuantGranularity::kPerBlock || K_GRAN == QuantGranularity::kPerWarp)
   {
-    const uint32_t num_block_k = div_ceil(kv_len, CTA_K);
-    k_scale_idx = batch_id * (num_qo_heads / num_kv_groups) * num_block_k + (head_id / num_kv_groups) * num_block_k;
+    const int64_t num_block_k = div_ceil(kv_len, CTA_K);
+    k_scale_idx = static_cast<int64_t>(batch_id) * (num_qo_heads / num_kv_groups) * num_block_k + static_cast<int64_t>(head_id / num_kv_groups) * num_block_k;
   }
   else if constexpr (K_GRAN == QuantGranularity::kPerThread)
   {
-    const uint32_t num_block_k = div_ceil(kv_len, CTA_K);
-    k_scale_idx = batch_id * (num_qo_heads / num_kv_groups) * (num_block_k * 4) + (head_id / num_kv_groups) * (num_block_k * 4) + lane_id % 4;
+    const int64_t num_block_k = div_ceil(kv_len, CTA_K);
+    k_scale_idx = static_cast<int64_t>(batch_id) * (num_qo_heads / num_kv_groups) * (num_block_k * 4) + static_cast<int64_t>(head_id / num_kv_groups) * (num_block_k * 4) + lane_id % 4;
   }
 
   constexpr uint32_t k_scale_advance_offset = (K_GRAN == QuantGranularity::kPerBlock || K_GRAN == QuantGranularity::kPerWarp) ? 1 : 4;
@@ -492,7 +492,7 @@ __global__ void qk_int8_sv_f8_attn_kernel(const __grid_constant__ CUtensorMap te
   if constexpr (fuse_v_scale)
   {
     float v_scale[4];
-    float *V_scale_base_ptr = V_scale +  batch_id * (num_qo_heads / num_kv_groups) * head_dim + (head_id / num_kv_groups) * head_dim + (lane_id % 4 ) * 2;
+    float *V_scale_base_ptr = V_scale + static_cast<int64_t>(batch_id) * (num_qo_heads / num_kv_groups) * head_dim + static_cast<int64_t>(head_id / num_kv_groups) * head_dim + (lane_id % 4) * 2;
   #pragma unroll
     for (uint32_t fv = 0; fv < num_tiles_v; fv++)
     {
@@ -554,7 +554,7 @@ __global__ void qk_int8_sv_f8_attn_kernel(const __grid_constant__ CUtensorMap te
     {
       // only works for CTA_Q = 64
       uint32_t lse_idx = bx * CTA_Q + lane_id / 4 + 8 * (lane_id % 4) + 16 * warp_idx;
-      float *lse_lane_ptr = Lse + batch_id * (qo_len * num_qo_heads) + head_id * qo_len + lse_idx;
+      float *lse_lane_ptr = Lse + static_cast<int64_t>(batch_id) * qo_len * num_qo_heads + static_cast<int64_t>(head_id) * qo_len + lse_idx;
       uint32_t fq = (lane_id % 4) / 2;
       uint32_t k = (lane_id % 4) % 2;
 
@@ -612,13 +612,13 @@ torch::Tensor qk_int8_sv_f8_accum_f32_attn_inst_buf(
   const int batch_size = query.size(0);
   const int head_dim = query.size(3);
 
-  int stride_bz_q = query.stride(0);
-  int stride_bz_k = key.stride(0);
-  int stride_bz_v = value.stride(0);
-  int stride_bz_o = output.stride(0);
+  int64_t stride_bz_q = query.stride(0);
+  int64_t stride_bz_k = key.stride(0);
+  int64_t stride_bz_v = value.stride(0);
+  int64_t stride_bz_o = output.stride(0);
 
   int qo_len, kv_len, padded_kv_len, num_qo_heads, num_kv_heads;
-  int stride_seq_q, stride_h_q, stride_seq_k, stride_h_k, stride_h_v, stride_d_v, stride_seq_o, stride_h_o;
+  int64_t stride_seq_q, stride_h_q, stride_seq_k, stride_h_k, stride_h_v, stride_d_v, stride_seq_o, stride_h_o;
 
   assert(value.size(0) == batch_size);
 
@@ -791,13 +791,13 @@ torch::Tensor qk_int8_sv_f8_accum_f32_fuse_v_scale_attn_inst_buf(
   const int batch_size = query.size(0);
   const int head_dim = query.size(3);
 
-  int stride_bz_q = query.stride(0);
-  int stride_bz_k = key.stride(0);
-  int stride_bz_v = value.stride(0);
-  int stride_bz_o = output.stride(0);
+  int64_t stride_bz_q = query.stride(0);
+  int64_t stride_bz_k = key.stride(0);
+  int64_t stride_bz_v = value.stride(0);
+  int64_t stride_bz_o = output.stride(0);
 
   int qo_len, kv_len, padded_kv_len, num_qo_heads, num_kv_heads;
-  int stride_seq_q, stride_h_q, stride_seq_k, stride_h_k, stride_h_v, stride_d_v, stride_seq_o, stride_h_o;
+  int64_t stride_seq_q, stride_h_q, stride_seq_k, stride_h_k, stride_h_v, stride_d_v, stride_seq_o, stride_h_o;
 
   assert(value.size(0) == batch_size);
 

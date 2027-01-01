@@ -46,10 +46,10 @@ template<uint32_t CTA_Q, uint32_t CTA_K, uint32_t WARP_Q, uint32_t WARP_K, uint3
 __global__ void qk_int_sv_f16_attn_kernel(int8_t *__restrict__ Q, int8_t *__restrict__ K, half *__restrict__ V, DTypeOut *__restrict__ O, float *__restrict__ Lse,
                       float *__restrict__ Q_scale, float *__restrict__ K_scale, DTypeOut *__restrict__ V_mean,
                       const uint32_t qo_len, const uint32_t kv_len, const uint32_t num_kv_groups,
-                      const uint32_t stride_bz_q, const uint32_t stride_seq_q, const uint32_t stride_h_q,
-                      const uint32_t stride_bz_k, const uint32_t stride_seq_k, const uint32_t stride_h_k,
-                      const uint32_t stride_bz_v, const uint32_t stride_seq_v, const uint32_t stride_h_v,
-                      const uint32_t stride_bz_o, const uint32_t stride_seq_o, const uint32_t stride_h_o,
+                      const int64_t stride_bz_q, const int64_t stride_seq_q, const int64_t stride_h_q,
+                      const int64_t stride_bz_k, const int64_t stride_seq_k, const int64_t stride_h_k,
+                      const int64_t stride_bz_v, const int64_t stride_seq_v, const int64_t stride_h_v,
+                      const int64_t stride_bz_o, const int64_t stride_seq_o, const int64_t stride_h_o,
                       float sm_scale)
 {
   // compile time check
@@ -97,38 +97,38 @@ __global__ void qk_int_sv_f16_attn_kernel(int8_t *__restrict__ Q, int8_t *__rest
   float m[num_tiles_q][2]; // max
   float d[num_tiles_q][2]; // denominator
 
-  uint32_t q_scale_idx, k_scale_idx;
+  int64_t q_scale_idx, k_scale_idx;
 
   if constexpr (Q_GRAN == QuantGranularity::kPerBlock)
   {
-    const uint32_t num_block_q = gridDim.x;
-    q_scale_idx = batch_id * num_qo_heads * num_block_q + head_id * num_block_q + bx;
+    const int64_t num_block_q = gridDim.x;
+    q_scale_idx = static_cast<int64_t>(batch_id) * num_qo_heads * num_block_q + static_cast<int64_t>(head_id) * num_block_q + bx;
   }
   else if constexpr (Q_GRAN == QuantGranularity::kPerWarp)
   {
-    const uint32_t num_warp_block_q = gridDim.x * num_warps_q;
-    q_scale_idx = batch_id * num_qo_heads * num_warp_block_q + head_id * num_warp_block_q + bx * num_warps_q + get_warp_idx_q<num_warps_q, num_warps_k>();
+    const int64_t num_warp_block_q = static_cast<int64_t>(gridDim.x) * num_warps_q;
+    q_scale_idx = static_cast<int64_t>(batch_id) * num_qo_heads * num_warp_block_q + static_cast<int64_t>(head_id) * num_warp_block_q + static_cast<int64_t>(bx) * num_warps_q + get_warp_idx_q<num_warps_q, num_warps_k>();
   }
   else if constexpr (Q_GRAN == QuantGranularity::kPerThread)
   {
-    const uint32_t num_warp_block_q = gridDim.x * num_warps_q;
-    q_scale_idx = batch_id * num_qo_heads * (num_warp_block_q * 8) + head_id * (num_warp_block_q * 8) + bx * (num_warps_q * 8) + get_warp_idx_q<num_warps_q, num_warps_k>() * 8 + lane_id / 4;
+    const int64_t num_warp_block_q = static_cast<int64_t>(gridDim.x) * num_warps_q;
+    q_scale_idx = static_cast<int64_t>(batch_id) * num_qo_heads * (num_warp_block_q * 8) + static_cast<int64_t>(head_id) * (num_warp_block_q * 8) + static_cast<int64_t>(bx) * (num_warps_q * 8) + get_warp_idx_q<num_warps_q, num_warps_k>() * 8 + lane_id / 4;
   }
 
   if constexpr (K_GRAN == QuantGranularity::kPerBlock)
   {
-    const uint32_t num_block_k = div_ceil(kv_len, CTA_K);
-    k_scale_idx = batch_id * (num_qo_heads / num_kv_groups) * num_block_k + (head_id / num_kv_groups) * num_block_k;
+    const int64_t num_block_k = div_ceil(kv_len, CTA_K);
+    k_scale_idx = static_cast<int64_t>(batch_id) * (num_qo_heads / num_kv_groups) * num_block_k + static_cast<int64_t>(head_id / num_kv_groups) * num_block_k;
   }
   else if constexpr (K_GRAN == QuantGranularity::kPerWarp)
   {
-    const uint32_t num_warp_block_k = div_ceil(kv_len, CTA_K) * (CTA_K / WARP_K);
-    k_scale_idx = batch_id * (num_qo_heads / num_kv_groups) * num_warp_block_k + (head_id / num_kv_groups) * num_warp_block_k + get_warp_idx_k<num_warps_q, num_warps_k>();
+    const int64_t num_warp_block_k = static_cast<int64_t>(div_ceil(kv_len, CTA_K)) * (CTA_K / WARP_K);
+    k_scale_idx = static_cast<int64_t>(batch_id) * (num_qo_heads / num_kv_groups) * num_warp_block_k + static_cast<int64_t>(head_id / num_kv_groups) * num_warp_block_k + get_warp_idx_k<num_warps_q, num_warps_k>();
   }
   else if constexpr (K_GRAN == QuantGranularity::kPerThread)
   {
-    const uint32_t num_warp_block_k = div_ceil(kv_len, CTA_K) * (CTA_K / WARP_K);
-    k_scale_idx = batch_id * (num_qo_heads / num_kv_groups) * (num_warp_block_k * 4) + (head_id / num_kv_groups) * (num_warp_block_k * 4) + get_warp_idx_k<num_warps_q, num_warps_k>() * 4 + lane_id % 4;
+    const int64_t num_warp_block_k = static_cast<int64_t>(div_ceil(kv_len, CTA_K)) * (CTA_K / WARP_K);
+    k_scale_idx = static_cast<int64_t>(batch_id) * (num_qo_heads / num_kv_groups) * (num_warp_block_k * 4) + static_cast<int64_t>(head_id / num_kv_groups) * (num_warp_block_k * 4) + get_warp_idx_k<num_warps_q, num_warps_k>() * 4 + lane_id % 4;
   }
 
   constexpr uint32_t k_scale_advance_offset = (K_GRAN == QuantGranularity::kPerBlock) ? 1 : (K_GRAN == QuantGranularity::kPerWarp) ? (CTA_K / WARP_K) : (CTA_K / WARP_K) * 4;
@@ -564,7 +564,7 @@ __global__ void qk_int_sv_f16_attn_kernel(int8_t *__restrict__ Q, int8_t *__rest
   if constexpr (fuse_v_mean)
   {
     DTypeOut2 v_mean[2];
-    DTypeOut *V_mean_lane_ptr = V_mean + batch_id * (num_qo_heads / num_kv_groups) * head_dim + (head_id / num_kv_groups) * head_dim + lane_id % 4 * 2;
+    DTypeOut *V_mean_lane_ptr = V_mean + static_cast<int64_t>(batch_id) * (num_qo_heads / num_kv_groups) * head_dim + static_cast<int64_t>(head_id / num_kv_groups) * head_dim + lane_id % 4 * 2;
 #pragma unroll
     for (uint32_t fv = 0; fv < num_tiles_v; fv++)
     {
@@ -650,14 +650,14 @@ __global__ void qk_int_sv_f16_attn_kernel(int8_t *__restrict__ Q, int8_t *__rest
     }
 
     offset_O = smem_O.advance_offset_by_row<global_to_shared_copy_lines_per_warp_O>(offset_O - (O_smem_iters_row * global_to_shared_line_lanes_O));
-    O_lane_ptr += ((global_to_shared_copy_lines_per_warp_O * stride_seq_o) - (O_smem_iters_row * global_to_shared_line_lanes_O * PACK_SIZE_O));
+    O_lane_ptr += ((static_cast<int64_t>(global_to_shared_copy_lines_per_warp_O) * stride_seq_o) - static_cast<int64_t>(O_smem_iters_row * global_to_shared_line_lanes_O * PACK_SIZE_O));
     O_load_idx_lane_base += global_to_shared_copy_lines_per_warp_O;
   }
 
   if constexpr (return_lse)
   { 
     uint32_t lse_idx = bx * CTA_Q + lane_id / 4 + 8 * (lane_id % 4) + WARP_Q * get_warp_idx_q<num_warps_q, num_warps_k>();
-    float *lse_lane_ptr = Lse + batch_id * (qo_len * num_qo_heads) + head_id * qo_len + lse_idx;
+    float *lse_lane_ptr = Lse + static_cast<int64_t>(batch_id) * qo_len * num_qo_heads + static_cast<int64_t>(head_id) * qo_len + lse_idx;
     uint32_t fq = (lane_id % 4) / 2;
     uint32_t k = (lane_id % 4) % 2;
 
@@ -716,14 +716,14 @@ torch::Tensor qk_int8_sv_f16_accum_f32_attn(torch::Tensor query,
   const int head_dim = query.size(3);
   const int batch_size = query.size(0);
 
-  int stride_bz_q = query.stride(0);
-  int stride_bz_k = key.stride(0);
-  int stride_bz_v = value.stride(0);
-  int stride_bz_o = output.stride(0);
+  int64_t stride_bz_q = query.stride(0);
+  int64_t stride_bz_k = key.stride(0);
+  int64_t stride_bz_v = value.stride(0);
+  int64_t stride_bz_o = output.stride(0);
 
   int qo_len, kv_len, num_qo_heads, num_kv_heads;
-  int stride_seq_q, stride_seq_k, stride_seq_v, stride_seq_o;
-  int stride_h_q, stride_h_k, stride_h_v, stride_h_o;
+  int64_t stride_seq_q, stride_seq_k, stride_seq_v, stride_seq_o;
+  int64_t stride_h_q, stride_h_k, stride_h_v, stride_h_o;
 
   if (tensor_layout == 0)
   {
@@ -893,14 +893,14 @@ torch::Tensor qk_int8_sv_f16_accum_f16_attn(torch::Tensor query,
   const int head_dim = query.size(3);
   const int batch_size = query.size(0);
 
-  int stride_bz_q = query.stride(0);
-  int stride_bz_k = key.stride(0);
-  int stride_bz_v = value.stride(0);
-  int stride_bz_o = output.stride(0);
+  int64_t stride_bz_q = query.stride(0);
+  int64_t stride_bz_k = key.stride(0);
+  int64_t stride_bz_v = value.stride(0);
+  int64_t stride_bz_o = output.stride(0);
 
   int qo_len, kv_len, num_qo_heads, num_kv_heads;
-  int stride_seq_q, stride_seq_k, stride_seq_v, stride_seq_o;
-  int stride_h_q, stride_h_k, stride_h_v, stride_h_o;
+  int64_t stride_seq_q, stride_seq_k, stride_seq_v, stride_seq_o;
+  int64_t stride_h_q, stride_h_k, stride_h_v, stride_h_o;
 
   if (tensor_layout == 0)
   {
@@ -1071,14 +1071,14 @@ torch::Tensor qk_int8_sv_f16_accum_f16_attn_inst_buf(torch::Tensor query,
   const int head_dim = query.size(3);
   const int batch_size = query.size(0);
 
-  int stride_bz_q = query.stride(0);
-  int stride_bz_k = key.stride(0);
-  int stride_bz_v = value.stride(0);
-  int stride_bz_o = output.stride(0);
+  int64_t stride_bz_q = query.stride(0);
+  int64_t stride_bz_k = key.stride(0);
+  int64_t stride_bz_v = value.stride(0);
+  int64_t stride_bz_o = output.stride(0);
 
   int qo_len, kv_len, num_qo_heads, num_kv_heads;
-  int stride_seq_q, stride_seq_k, stride_seq_v, stride_seq_o;
-  int stride_h_q, stride_h_k, stride_h_v, stride_h_o;
+  int64_t stride_seq_q, stride_seq_k, stride_seq_v, stride_seq_o;
+  int64_t stride_h_q, stride_h_k, stride_h_v, stride_h_o;
 
   if (tensor_layout == 0)
   {
@@ -1253,14 +1253,14 @@ torch::Tensor qk_int8_sv_f16_accum_f16_fuse_v_mean_attn(torch::Tensor query,
   const int head_dim = query.size(3);
   const int batch_size = query.size(0);
 
-  int stride_bz_q = query.stride(0);
-  int stride_bz_k = key.stride(0);
-  int stride_bz_v = value.stride(0);
-  int stride_bz_o = output.stride(0);
+  int64_t stride_bz_q = query.stride(0);
+  int64_t stride_bz_k = key.stride(0);
+  int64_t stride_bz_v = value.stride(0);
+  int64_t stride_bz_o = output.stride(0);
 
   int qo_len, kv_len, num_qo_heads, num_kv_heads;
-  int stride_seq_q, stride_seq_k, stride_seq_v, stride_seq_o;
-  int stride_h_q, stride_h_k, stride_h_v, stride_h_o;
+  int64_t stride_seq_q, stride_seq_k, stride_seq_v, stride_seq_o;
+  int64_t stride_h_q, stride_h_k, stride_h_v, stride_h_o;
 
   if (tensor_layout == 0)
   {

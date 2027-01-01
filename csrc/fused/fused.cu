@@ -62,10 +62,10 @@ __device__ __forceinline__ T convert_from_float(float val)
 
 template <uint32_t head_dim, uint32_t BLOCK_SIZE, uint32_t num_pack_per_thread = 1, bool has_sm_scale = false, bool sub_mean = false, typename T>
 __global__ void QuantInt8Kernel(T *__restrict__ input, T *__restrict__ mean, int8_t *__restrict__ output, float *__restrict__ scale, float sm_scale, const uint32_t num_tokens, 
-                            const uint32_t stride_bz_input, const uint32_t stride_seq_input, const uint32_t stride_h_input,
-                            const uint32_t stride_bz_mean, const uint32_t stride_h_mean,
-                            const uint32_t stride_bz_output, const uint32_t stride_seq_output, const uint32_t stride_h_output,
-                            const uint32_t stride_bz_scale, const uint32_t stride_h_scale)
+                            const int64_t stride_bz_input, const int64_t stride_seq_input, const int64_t stride_h_input,
+                            const int64_t stride_bz_mean, const int64_t stride_h_mean,
+                            const int64_t stride_bz_output, const int64_t stride_seq_output, const int64_t stride_h_output,
+                            const int64_t stride_bz_scale, const int64_t stride_h_scale)
 {
   static_assert(std::is_same<T, half>::value || std::is_same<T, nv_bfloat16>::value, "Only half and bfloat16 are supported");
   static_assert(num_pack_per_thread > 0, "The number of pack per thread must be greater than 0");
@@ -198,9 +198,9 @@ __global__ void QuantInt8Kernel(T *__restrict__ input, T *__restrict__ mean, int
 
 template <uint32_t head_dim, uint32_t BLOCK_SIZE, uint32_t num_pack_per_thread = 1, typename T>
 __global__ void SubMeanKernel(T *__restrict__ input, T *__restrict__ mean, half *__restrict__ output, const uint32_t num_tokens, 
-                            const uint32_t stride_bz_input, const uint32_t stride_seq_input, const uint32_t stride_h_input,
-                            const uint32_t stride_bz_mean, const uint32_t stride_h_mean,
-                            const uint32_t stride_bz_output, const uint32_t stride_seq_output, const uint32_t stride_h_output)
+                            const int64_t stride_bz_input, const int64_t stride_seq_input, const int64_t stride_h_input,
+                            const int64_t stride_bz_mean, const int64_t stride_h_mean,
+                            const int64_t stride_bz_output, const int64_t stride_seq_output, const int64_t stride_h_output)
 {
   static_assert(std::is_same<T, half>::value || std::is_same<T, nv_bfloat16>::value, "Only half and bfloat16 are supported");
   static_assert(num_pack_per_thread > 0, "The number of pack per thread must be greater than 0");
@@ -260,8 +260,8 @@ __global__ void SubMeanKernel(T *__restrict__ input, T *__restrict__ mean, half 
 
 template <uint32_t head_dim, uint32_t CTA_SIZE, bool pad_zero=false, typename T>
 __global__ void TransposePadPermuteKernel(T *__restrict__ input, T *__restrict__ output, const uint32_t num_tokens,
-                            const uint32_t stride_bz_input, const uint32_t stride_seq_input, const uint32_t stride_h_input,
-                            const uint32_t stride_bz_output, const uint32_t stride_d_output, const uint32_t stride_h_output)
+                            const int64_t stride_bz_input, const int64_t stride_seq_input, const int64_t stride_h_input,
+                            const int64_t stride_bz_output, const int64_t stride_d_output, const int64_t stride_h_output)
 {
 
   static_assert(std::is_same<T, half>::value || std::is_same<T, nv_bfloat16>::value, "Only half and bfloat16 are supported");
@@ -278,7 +278,7 @@ __global__ void TransposePadPermuteKernel(T *__restrict__ input, T *__restrict__
   uint32_t thread_base_token = bx * CTA_SIZE + thread_id / num_threads_per_token;
 
   T *input_ptr_base = input + batch_id * stride_bz_input + head_id * stride_h_input + thread_base_token * stride_seq_input + thread_id % num_threads_per_token * pack_size;
-  T* output_ptr_base = output + batch_id * stride_bz_output + head_id * stride_h_output + bx * CTA_SIZE + thread_id % num_threads_per_cta * pack_size + thread_id / num_threads_per_cta * stride_d_output;
+  T* output_ptr_base = output + batch_id * stride_bz_output + head_id * stride_h_output + static_cast<int64_t>(bx) * CTA_SIZE + thread_id % num_threads_per_cta * pack_size + thread_id / num_threads_per_cta * stride_d_output;
 
   __shared__ T shared_load[CTA_SIZE][head_dim];
   __shared__ T shared_store[head_dim][CTA_SIZE];
@@ -314,10 +314,10 @@ __global__ void TransposePadPermuteKernel(T *__restrict__ input, T *__restrict__
 
 template<uint32_t pad_size, bool sub_mean = false, typename T>
 __global__ void MeanScaleKernel(T *__restrict__ input, int8_t *__restrict__ output, float *__restrict__ mean, float *__restrict__ scale, const float scale_max, const uint32_t num_tokens,
-                            const uint32_t stride_bz_input, const uint32_t stride_d_input, const uint32_t stride_h_input,
-                            const uint32_t stride_bz_output, const uint32_t stride_d_output, const uint32_t stride_h_output,
-                            const uint32_t stride_bz_mean, const uint32_t stride_h_mean,
-                            const uint32_t stride_bz_scale, const uint32_t stride_h_scale)
+                            const int64_t stride_bz_input, const int64_t stride_d_input, const int64_t stride_h_input,
+                            const int64_t stride_bz_output, const int64_t stride_d_output, const int64_t stride_h_output,
+                            const int64_t stride_bz_mean, const int64_t stride_h_mean,
+                            const int64_t stride_bz_scale, const int64_t stride_h_scale)
 {
   static_assert(std::is_same<T, half>::value || std::is_same<T, __nv_bfloat16>::value, "Only half and bfloat16 are supported");
 
@@ -347,7 +347,7 @@ __global__ void MeanScaleKernel(T *__restrict__ input, int8_t *__restrict__ outp
 
   for (int i = 0; i < num_iters; i++)
   {
-    *(float4*)(&x_val[0]) = *(float4*)(input_ptr_base + i * gmem_stride);
+    *(float4*)(&x_val[0]) = *(float4*)(input_ptr_base + static_cast<int64_t>(i) * gmem_stride);
 #pragma unroll
     for (uint32_t j = 0; j < 8; j++)
     {
@@ -403,7 +403,7 @@ __global__ void MeanScaleKernel(T *__restrict__ input, int8_t *__restrict__ outp
 
   for (int i = 0; i < num_iters; i++)
   {
-    *(float4*)(&x_val[0]) = *(float4*)(input_ptr_base + i * gmem_stride);
+    *(float4*)(&x_val[0]) = *(float4*)(input_ptr_base + static_cast<int64_t>(i) * gmem_stride);
 #pragma unroll
     for (uint32_t j = 0; j < 8; j++)
     {
@@ -421,7 +421,7 @@ __global__ void MeanScaleKernel(T *__restrict__ input, int8_t *__restrict__ outp
     floatx4_to_e4m3x4(x_val_fp8, x_val_float, x_val_float + 2);
     floatx4_to_e4m3x4(x_val_fp8 + 1, x_val_float + 4, x_val_float + 6);
 
-    *(uint2*)(output_ptr_base + i * gmem_stride) = *(uint2*)(&x_val_fp8[0]);
+    *(uint2*)(output_ptr_base + static_cast<int64_t>(i) * gmem_stride) = *(uint2*)(&x_val_fp8[0]);
   }
 }
 
@@ -454,11 +454,11 @@ void quant_per_block_int8_cuda(
   const int batch_size = input.size(0);
   const int head_dim = input.size(3);
 
-  int stride_bz_input = input.stride(0);
-  int stride_bz_output = output.stride(0);
+  int64_t stride_bz_input = input.stride(0);
+  int64_t stride_bz_output = output.stride(0);
 
   int num_tokens, num_heads;
-  int stride_seq_input, stride_h_input, stride_seq_output, stride_h_output;
+  int64_t stride_seq_input, stride_h_input, stride_seq_output, stride_h_output;
 
   if (tensor_layout == 0)
   {
@@ -539,11 +539,11 @@ void quant_per_block_int8_cuda(
   const int batch_size = input.size(0);
   const int head_dim = input.size(3);
 
-  int stride_bz_input = input.stride(0);
-  int stride_bz_output = output.stride(0);
+  int64_t stride_bz_input = input.stride(0);
+  int64_t stride_bz_output = output.stride(0);
 
   int num_tokens, num_heads;
-  int stride_seq_input, stride_h_input, stride_seq_output, stride_h_output;
+  int64_t stride_seq_input, stride_h_input, stride_seq_output, stride_h_output;
 
   if (tensor_layout == 0)
   {
@@ -628,11 +628,11 @@ void quant_per_block_int8_fuse_sub_mean_cuda(
   const int batch_size = input.size(0);
   const int head_dim = input.size(3);
 
-  int stride_bz_input = input.stride(0);
-  int stride_bz_output = output.stride(0);
+  int64_t stride_bz_input = input.stride(0);
+  int64_t stride_bz_output = output.stride(0);
 
   int num_tokens, num_heads;
-  int stride_seq_input, stride_h_input, stride_seq_output, stride_h_output;
+  int64_t stride_seq_input, stride_h_input, stride_seq_output, stride_h_output;
 
   if (tensor_layout == 0)
   {
@@ -719,11 +719,11 @@ void quant_per_warp_int8_cuda(
   const int batch_size = input.size(0);
   const int head_dim = input.size(3);
 
-  int stride_bz_input = input.stride(0);
-  int stride_bz_output = output.stride(0);
+  int64_t stride_bz_input = input.stride(0);
+  int64_t stride_bz_output = output.stride(0);
 
   int num_tokens, num_heads;
-  int stride_seq_input, stride_h_input, stride_seq_output, stride_h_output;
+  int64_t stride_seq_input, stride_h_input, stride_seq_output, stride_h_output;
 
   if (tensor_layout == 0)
   {
@@ -804,11 +804,11 @@ void sub_mean_cuda(
   const int batch_size = input.size(0);
   const int head_dim = input.size(3);
 
-  int stride_bz_input = input.stride(0);
-  int stride_bz_output = output.stride(0);
+  int64_t stride_bz_input = input.stride(0);
+  int64_t stride_bz_output = output.stride(0);
 
   int num_tokens, num_heads;
-  int stride_seq_input, stride_h_input, stride_seq_output, stride_h_output;
+  int64_t stride_seq_input, stride_h_input, stride_seq_output, stride_h_output;
 
   if (tensor_layout == 0)
   {
@@ -883,11 +883,11 @@ void transpose_pad_permute_cuda(
   const int batch_size = input.size(0);
   const int head_dim = input.size(3);
 
-  int stride_bz_input = input.stride(0);
-  int stride_bz_output = output.stride(0);
+  int64_t stride_bz_input = input.stride(0);
+  int64_t stride_bz_output = output.stride(0);
 
   int num_tokens, padded_num_tokens, num_heads;
-  int stride_seq_input, stride_h_input, stride_d_output, stride_h_output;
+  int64_t stride_seq_input, stride_h_input, stride_d_output, stride_h_output;
 
   if (tensor_layout == 0)
   {
@@ -968,11 +968,11 @@ void scale_fuse_quant_cuda(
   const int batch_size = input.size(0);
   const int num_tokens_padded = input.size(3);
 
-  int stride_bz_input = input.stride(0);
-  int stride_bz_output = output.stride(0);
+  int64_t stride_bz_input = input.stride(0);
+  int64_t stride_bz_output = output.stride(0);
 
   int num_heads, head_dim;
-  int stride_d_input, stride_h_input, stride_d_output, stride_h_output;
+  int64_t stride_d_input, stride_h_input, stride_d_output, stride_h_output;
 
   if (tensor_layout == 0)
   {
@@ -1053,11 +1053,11 @@ void mean_scale_fuse_quant_cuda(
   const int batch_size = input.size(0);
   const int num_tokens_padded = input.size(3);
 
-  int stride_bz_input = input.stride(0);
-  int stride_bz_output = output.stride(0);
+  int64_t stride_bz_input = input.stride(0);
+  int64_t stride_bz_output = output.stride(0);
 
   int num_heads, head_dim;
-  int stride_d_input, stride_h_input, stride_d_output, stride_h_output;
+  int64_t stride_d_input, stride_h_input, stride_d_output, stride_h_output;
 
   if (tensor_layout == 0)
   {

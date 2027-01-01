@@ -83,7 +83,7 @@ __device__ __forceinline__ uint32_t get_warp_idx_k()
 template <uint32_t global_to_shared_line_lanes, uint32_t global_to_shared_copy_lines_per_warp_per_iter, 
           uint32_t smem_iters_row, uint32_t smem_iters_col, SwizzleMode swizzle_mode, uint32_t stride, uint32_t CTA, typename T>
 __device__ __forceinline__ void load_global_to_share(T **lane_ptr, uint32_t &smem_offset,
-                                                    const uint32_t &gmem_stride,
+                                                    const int64_t gmem_stride,
                                                     const smem_t<swizzle_mode, stride> &smem)
 {
   static_assert(global_to_shared_copy_lines_per_warp_per_iter * global_to_shared_line_lanes == WARP_SIZE);
@@ -103,17 +103,17 @@ __device__ __forceinline__ void load_global_to_share(T **lane_ptr, uint32_t &sme
     }
 
     smem_offset = smem.advance_offset_by_row<global_to_shared_copy_lines_per_warp_per_iter>(smem_offset - (smem_iters_row * global_to_shared_line_lanes));
-    *lane_ptr += ((global_to_shared_copy_lines_per_warp_per_iter * gmem_stride) - (smem_iters_row * global_to_shared_line_lanes * pack_size));
+    *lane_ptr += ((static_cast<int64_t>(global_to_shared_copy_lines_per_warp_per_iter) * gmem_stride) - static_cast<int64_t>(smem_iters_row * global_to_shared_line_lanes * pack_size));
   }
   smem_offset -= (smem_iters_col * global_to_shared_copy_lines_per_warp_per_iter * stride);
-  *lane_ptr += (CTA - smem_iters_col * global_to_shared_copy_lines_per_warp_per_iter) * gmem_stride;
+  *lane_ptr += (static_cast<int64_t>(CTA) - static_cast<int64_t>(smem_iters_col * global_to_shared_copy_lines_per_warp_per_iter)) * gmem_stride;
 }
 
 // with predicate
 template <uint32_t global_to_shared_line_lanes, uint32_t global_to_shared_copy_lines_per_warp_per_iter, 
           uint32_t smem_iters_row, uint32_t smem_iters_col, SwizzleMode swizzle_mode, uint32_t stride, uint32_t CTA, typename T>
 __device__ __forceinline__ void load_global_to_share(T **lane_ptr, uint32_t &smem_offset,
-                                                    const uint32_t &gmem_stride,
+                                                    const int64_t gmem_stride,
                                                     const smem_t<swizzle_mode, stride> &smem, uint32_t base_idx, uint32_t max_len)
 {
   static_assert(global_to_shared_copy_lines_per_warp_per_iter * global_to_shared_line_lanes == WARP_SIZE);
@@ -133,17 +133,17 @@ __device__ __forceinline__ void load_global_to_share(T **lane_ptr, uint32_t &sme
     }
 
     smem_offset = smem.advance_offset_by_row<global_to_shared_copy_lines_per_warp_per_iter>(smem_offset - (smem_iters_row * global_to_shared_line_lanes));
-    *lane_ptr += ((global_to_shared_copy_lines_per_warp_per_iter * gmem_stride) - (smem_iters_row * global_to_shared_line_lanes * pack_size));
+    *lane_ptr += ((static_cast<int64_t>(global_to_shared_copy_lines_per_warp_per_iter) * gmem_stride) - static_cast<int64_t>(smem_iters_row * global_to_shared_line_lanes * pack_size));
     base_idx += global_to_shared_copy_lines_per_warp_per_iter;
   }
   smem_offset -= (smem_iters_col * global_to_shared_copy_lines_per_warp_per_iter * stride);
-  *lane_ptr += (CTA - smem_iters_col * global_to_shared_copy_lines_per_warp_per_iter) * gmem_stride;
+  *lane_ptr += (static_cast<int64_t>(CTA) - static_cast<int64_t>(smem_iters_col * global_to_shared_copy_lines_per_warp_per_iter)) * gmem_stride;
 }
 
 template <uint32_t global_to_shared_line_lanes, uint32_t global_to_shared_copy_lines_per_warp_per_iter, 
           uint32_t smem_iters_row, uint32_t smem_iters_col, SwizzleMode swizzle_mode, uint32_t stride, uint32_t CTA>
 __device__ __forceinline__ void load_fp8_V_global_to_share(int8_t **lane_ptr, uint32_t &smem_offset,
-                                                    const uint32_t &gmem_stride,
+                                                    const int64_t gmem_stride,
                                                     const smem_t<swizzle_mode, stride> &smem)
 {
   static_assert(global_to_shared_copy_lines_per_warp_per_iter * global_to_shared_line_lanes == WARP_SIZE);
@@ -161,12 +161,11 @@ __device__ __forceinline__ void load_fp8_V_global_to_share(int8_t **lane_ptr, ui
     }
 
     smem_offset = smem.advance_offset_by_row<global_to_shared_copy_lines_per_warp_per_iter>(smem_offset - (smem_iters_row * global_to_shared_line_lanes));
-    *lane_ptr += ((global_to_shared_copy_lines_per_warp_per_iter * gmem_stride) - (smem_iters_row * global_to_shared_line_lanes * pack_size_fp8));
+    *lane_ptr += ((static_cast<int64_t>(global_to_shared_copy_lines_per_warp_per_iter) * gmem_stride) - static_cast<int64_t>(smem_iters_row * global_to_shared_line_lanes * pack_size_fp8));
   }
   smem_offset -= (smem_iters_col * global_to_shared_copy_lines_per_warp_per_iter * stride);
-  // for QK: *lane_ptr += (CTA - smem_iters_col * global_to_shared_copy_lines_per_warp_per_iter) * gmem_stride;
   *lane_ptr += CTA; // ! prevent underflow 
-  *lane_ptr -= (smem_iters_col * global_to_shared_copy_lines_per_warp_per_iter) * gmem_stride;
+  *lane_ptr -= static_cast<int64_t>(smem_iters_col * global_to_shared_copy_lines_per_warp_per_iter) * gmem_stride;
 }
 
 template <uint32_t num_warps_q, uint32_t num_warps_k, 
