@@ -183,7 +183,7 @@ struct CollectiveEpilogueFwd{
         tma_store_wait<0>();
     }
 
-    // Write 0 to output and -inf to LSE
+    // Write 0 to output and +inf to LSE
     CUTLASS_DEVICE void
     store_zero(
          Params const& epilogue_params,
@@ -214,7 +214,7 @@ struct CollectiveEpilogueFwd{
             gmem_tiled_copy_O, tOrO, tOgO, tOcO, tOpO, get<0>(epilogue_params.shape_O) - m_block * kBlockM
         );
         static_assert(kBlockM <= NumMmaThreads);
-        if (thread_idx < get<0>(shape_LSE) - m_block * kBlockM) { gLSE(thread_idx) = INFINITY; }
+        if (thread_idx < kBlockM && thread_idx < get<0>(shape_LSE) - m_block * kBlockM) { gLSE(thread_idx) = INFINITY; }
     }
 
 };

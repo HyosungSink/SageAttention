@@ -451,6 +451,11 @@ struct CollectiveMainloopFwd {
         auto [m_block, bidh, bidb] = work_tile_info.get_block_coord(scheduler_params);
 
         int n_block_max = get_n_block_max(mainloop_params, m_block);
+        if constexpr (Is_causal) {
+            if (n_block_max <= 0) {
+                return;
+            }
+        }
 
         Tensor sQ = make_tensor(make_smem_ptr(shared_storage.smem_q.begin()), SmemLayoutQ{});
         Tensor sK = make_tensor(make_smem_ptr(shared_storage.smem_k.begin()), SmemLayoutK{});
