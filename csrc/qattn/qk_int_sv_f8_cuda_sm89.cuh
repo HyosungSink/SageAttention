@@ -46,10 +46,10 @@ template<uint32_t CTA_Q, uint32_t CTA_K, uint32_t WARP_Q, uint32_t WARP_K, uint3
 __global__ void qk_int_sv_f8_attn_kernel(int8_t *__restrict__ Q, int8_t *__restrict__ K, int8_t *__restrict__ V, DTypeOut *__restrict__ O, float *__restrict__ Lse,
                       float *__restrict__ Q_scale, float *__restrict__ K_scale, float *__restrict__ V_scale, float *__restrict__ V_mean,
                       const uint32_t qo_len, const uint32_t kv_len, const uint32_t num_kv_groups,
-                      const uint32_t stride_bz_q, const uint32_t stride_seq_q, const uint32_t stride_h_q, 
-                      const uint32_t stride_bz_k, const uint32_t stride_seq_k, const uint32_t stride_h_k,
-                      const uint32_t stride_bz_v, const uint32_t stride_h_v, const uint32_t stride_d_v,
-                      const uint32_t stride_bz_o, const uint32_t stride_seq_o, const uint32_t stride_h_o,
+                      const int64_t stride_bz_q, const int64_t stride_seq_q, const int64_t stride_h_q,
+                      const int64_t stride_bz_k, const int64_t stride_seq_k, const int64_t stride_h_k,
+                      const int64_t stride_bz_v, const int64_t stride_h_v, const int64_t stride_d_v,
+                      const int64_t stride_bz_o, const int64_t stride_seq_o, const int64_t stride_h_o,
                       float sm_scale)
 {
   // compile time check
@@ -575,7 +575,7 @@ __global__ void qk_int_sv_f8_attn_kernel(int8_t *__restrict__ Q, int8_t *__restr
   if constexpr (fuse_v_scale)
   {
     float v_scale[4];
-    float *V_scale_base_ptr = V_scale + batch_id * (num_qo_heads / num_kv_groups) * head_dim + (head_id / num_kv_groups) * head_dim + (lane_id % 4 ) * 2;
+    float *V_scale_base_ptr = V_scale + static_cast<int64_t>(batch_id) * (num_qo_heads / num_kv_groups) * head_dim + static_cast<int64_t>(head_id / num_kv_groups) * head_dim + (lane_id % 4 ) * 2;
 #pragma unroll
     for (uint32_t fv = 0; fv < num_tiles_v; fv++)
     {
@@ -599,7 +599,7 @@ __global__ void qk_int_sv_f8_attn_kernel(int8_t *__restrict__ Q, int8_t *__restr
   if constexpr (fuse_v_mean)
   {
     float v_mean[4];
-    float *V_mean_base_ptr = V_mean + batch_id * (num_qo_heads / num_kv_groups) * head_dim + (head_id / num_kv_groups) * head_dim + (lane_id % 4 ) * 2;
+    float *V_mean_base_ptr = V_mean + static_cast<int64_t>(batch_id) * (num_qo_heads / num_kv_groups) * head_dim + static_cast<int64_t>(head_id / num_kv_groups) * head_dim + (lane_id % 4 ) * 2;
 #pragma unroll
     for (uint32_t fv = 0; fv < num_tiles_v; fv++)
     {
@@ -692,7 +692,7 @@ __global__ void qk_int_sv_f8_attn_kernel(int8_t *__restrict__ Q, int8_t *__restr
   { 
     // ! this only works for num_tiles_q = 2
     uint32_t lse_idx = bx * CTA_Q + lane_id / 4 + 8 * (lane_id % 4) + WARP_Q * get_warp_idx_q<num_warps_q, num_warps_k>();
-    float *lse_lane_ptr = Lse + batch_id * (qo_len * num_qo_heads) + head_id * qo_len + lse_idx;
+    float *lse_lane_ptr = Lse + static_cast<int64_t>(batch_id) * qo_len * num_qo_heads + static_cast<int64_t>(head_id) * qo_len + lse_idx;
     uint32_t fq = (lane_id % 4) / 2;
     uint32_t k = (lane_id % 4) % 2;
 
