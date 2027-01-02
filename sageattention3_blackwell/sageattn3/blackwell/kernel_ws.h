@@ -158,6 +158,12 @@ __global__ void __launch_bounds__(Ktraits::kNWarps * cutlass::NumThreadsPerWarp,
                                           smem_pipe_write_q, smem_pipe_write_k, smem_pipe_write_v);
         } else if (producer_warp_role == ProducerWarpRole::Epilogue) {
             for (auto work_tile_info = scheduler.get_initial_work(); work_tile_info.is_valid(scheduler_params); work_tile_info = scheduler.get_next_work(scheduler_params, work_tile_info)) {
+                if constexpr (Is_causal) {
+                    auto [m_block, bidh, bidb] = work_tile_info.get_block_coord(scheduler_params);
+                    if (collective_mainloop.get_n_block_max(mainloop_params, m_block) <= 0) {
+                        continue;
+                    }
+                }
                 barrier_o.wait();
                 collective_epilogue.tma_store(shared_storage, epilogue_params, work_tile_info, scheduler_params, threadIdx.x);
                 collective_epilogue.store_tail();
@@ -184,7 +190,7 @@ __global__ void __launch_bounds__(Ktraits::kNWarps * cutlass::NumThreadsPerWarp,
             auto [m_block, bidh, bidb] = block_coord;
 
             int n_block_max = collective_mainloop.get_n_block_max(mainloop_params, m_block);
-            if (Is_causal && n_block_max <= 0) {  // We exit early and write 0 to gO and -inf to gLSE.
+            if (Is_causal && n_block_max <= 0) {  // We exit early and write 0 to gO and +inf to gLSE.
                 collective_epilogue.store_zero(epilogue_params, threadIdx.x - NumCopyThreads, block_coord);
                 continue;
             }
